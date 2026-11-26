@@ -118,6 +118,77 @@ describe('ClientApplication $rotate-secret', () => {
     expect(retired.retiringSecret).toBeUndefined();
   });
 
+  test('Retiring secret parameter must match existing', async () => {
+    const { client, accessToken } = await createTestProject({
+      withAccessToken: true,
+      withClient: true,
+      membership: { admin: true },
+    });
+
+    const res = await request(app)
+      .post(`/fhir/R4/ClientApplication/${client.id}/$rotate-secret`)
+      .set('Authorization', 'Bearer ' + accessToken)
+      .set('Content-Type', ContentType.FHIR_JSON)
+      .set('X-Medplum', 'extended')
+      .send({
+        resourceType: 'Parameters',
+        parameter: [{ name: 'secret', valueString: client.secret }],
+      } satisfies Parameters);
+    expect(res).toHaveStatus(200);
+    const rotated = res.body as ClientApplication;
+    expect(rotated.retiringSecret).toStrictEqual(client.secret);
+
+    // Same length as the real retiring secret, but a different value
+    const wrong = (rotated.retiringSecret as string).replace(/./g, 'x');
+    expect(wrong).not.toStrictEqual(rotated.retiringSecret);
+
+    const res2 = await request(app)
+      .post(`/fhir/R4/ClientApplication/${client.id}/$rotate-secret`)
+      .set('Authorization', 'Bearer ' + accessToken)
+      .set('Content-Type', ContentType.FHIR_JSON)
+      .set('X-Medplum', 'extended')
+      .send({
+        resourceType: 'Parameters',
+        parameter: [{ name: 'retiringSecret', valueString: wrong }],
+      } satisfies Parameters);
+    expect(res2).toHaveStatus(400);
+    expect(res2.body.issue?.[0]?.code).toStrictEqual('invalid');
+
+    // The retiring secret was not removed: the correct value still works
+    const res3 = await request(app)
+      .post(`/fhir/R4/ClientApplication/${client.id}/$rotate-secret`)
+      .set('Authorization', 'Bearer ' + accessToken)
+      .set('Content-Type', ContentType.FHIR_JSON)
+      .set('X-Medplum', 'extended')
+      .send({
+        resourceType: 'Parameters',
+        parameter: [{ name: 'retiringSecret', valueString: rotated.retiringSecret }],
+      } satisfies Parameters);
+    expect(res3).toHaveStatus(200);
+    expect((res3.body as ClientApplication).retiringSecret).toBeUndefined();
+  });
+
+  test('Retiring secret cannot be removed when there is none', async () => {
+    const { client, accessToken } = await createTestProject({
+      withAccessToken: true,
+      withClient: true,
+      membership: { admin: true },
+    });
+    expect(client.retiringSecret).toBeUndefined();
+
+    const res = await request(app)
+      .post(`/fhir/R4/ClientApplication/${client.id}/$rotate-secret`)
+      .set('Authorization', 'Bearer ' + accessToken)
+      .set('Content-Type', ContentType.FHIR_JSON)
+      .set('X-Medplum', 'extended')
+      .send({
+        resourceType: 'Parameters',
+        parameter: [{ name: 'retiringSecret', valueString: 'anything' }],
+      } satisfies Parameters);
+    expect(res).toHaveStatus(400);
+    expect(res.body.issue?.[0]?.code).toStrictEqual('invalid');
+  });
+
   test('Access denied for non-admin user', async () => {
     const { client, accessToken } = await createTestProject({
       withAccessToken: true,

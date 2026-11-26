@@ -5,6 +5,7 @@ import type { FhirRequest, FhirResponse } from '@medplum/fhir-router';
 import type { ClientApplication } from '@medplum/fhirtypes';
 import { getAuthenticatedContext } from '../../context';
 import { generateSecret } from '../../oauth/keys';
+import { timingSafeEqualStr } from '../../oauth/utils';
 import { makeOperationDefinition } from './definitions';
 import { buildOutputParameters, parseInputParameters } from './utils/parameters';
 
@@ -54,13 +55,13 @@ export async function rotateSecretHandler(req: FhirRequest): Promise<FhirRespons
   const clientApp = await systemRepo.withTransaction(
     async (txRepo) => {
       let clientApp = await txRepo.readResource<ClientApplication>('ClientApplication', req.params.id);
-      if (params.secret && params.secret === clientApp.secret) {
+      if (params.secret && timingSafeEqualStr(params.secret, clientApp.secret)) {
         clientApp = await txRepo.updateResource({
           ...clientApp,
           secret: generateSecret(32), // Generate new secret
           retiringSecret: clientApp.secret, // Rotate existing secret to "retiring" slot
         });
-      } else if (params.retiringSecret && params.retiringSecret === clientApp.retiringSecret) {
+      } else if (params.retiringSecret && timingSafeEqualStr(params.retiringSecret, clientApp.retiringSecret)) {
         clientApp = await txRepo.updateResource({
           ...clientApp,
           retiringSecret: undefined, // Remove rotated secret after it's been retired
